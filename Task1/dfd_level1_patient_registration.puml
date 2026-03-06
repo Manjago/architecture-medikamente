@@ -1,0 +1,67 @@
+@startuml DFD_Level1_PatientRegistration
+skinparam backgroundColor white
+skinparam defaultFontSize 11
+skinparam rectangleBorderColor #444444
+skinparam rectangleBackgroundColor #E8F4FD
+skinparam databaseBorderColor #444444
+skinparam databaseBackgroundColor #FFF3E0
+skinparam actorBorderColor #444444
+
+title DFD Level 1 — Регистрация и учёт пациентов (As-Is)
+caption Домен: Регистрация пациентов, запись к специалисту, ведение медкарты
+
+' === Внешние сущности ===
+actor "Пациент" as patient
+actor "Администратор\n(ресепшен)" as admin
+actor "Врач" as doctor
+
+' === Процессы ===
+rectangle "1.1\n\n**Регистрация**\n**пациента**" as p_register #BBDEFB
+rectangle "1.2\n\n**Запись к**\n**специалисту**" as p_appointment #BBDEFB
+rectangle "1.3\n\n**Ведение**\n**медкарты**" as p_medcard #BBDEFB
+
+' === Хранилища данных ===
+database "D1: Patients.xlsx\n\n//Excel-файл со списком пациентов//\n**Содержит: ФИО, дата рождения,**\n**телефон, адрес, место работы**" as ds_patients
+database "D2: Journal-Doctor-FIO.xlsx\n\n//Журнал записей к специалисту//\n**По файлу на каждого врача**\n**Содержит: ФИО пациента, дата,**\n**время, причина обращения**" as ds_journal
+database "D3: Папка Pacient-FIO-BD/\n\n//Файлы пациента//\n**Имя папки = ФИО + дата рождения**\n**Содержит: сканы, PDF, JPG**\n**(мед. заключения, анализы, договоры)**" as ds_files
+
+' === Потоки данных ===
+patient --> p_register : "ФИО, дата рождения,\nтелефон, email, адрес,\nместо работы,\nхронические заболевания\n(бумажная анкета)"
+
+admin --> p_register : "Ручной ввод\nданных из анкеты"
+p_register --> ds_patients : "Новая строка:\nФИО, контакты, дата рожд."
+
+admin --> p_appointment : "Выбор врача,\nдата и время"
+p_register ..> p_appointment : "ФИО пациента"
+p_appointment --> ds_journal : "Новая запись:\nФИО пациента, дата,\nвремя, причина"
+
+admin --> p_medcard : "Сканирование\nдокументов пациента"
+p_register ..> p_medcard : "ФИО + дата рожд.\n(для имени папки)"
+p_medcard --> ds_files : "Файлы: сканы паспорта,\nполиса, мед. документов"
+
+doctor --> ds_journal : "Чтение журнала\nсвоих записей"
+doctor --> ds_files : "Чтение/добавление\nмед. заключений"
+
+note right of ds_files
+  **⚠️ ПРОБЛЕМА БЕЗОПАСНОСТИ:**
+  ФИО и дата рождения пациента
+  содержатся в ИМЕНИ ПАПКИ
+  на файловом сервере.
+  Листинг директории = утечка ПДн.
+end note
+
+note right of ds_patients
+  **⚠️ ПРОБЛЕМА:**
+  Файл доступен всем сотрудникам
+  с доменной учёткой.
+  Нет разграничения доступа.
+end note
+
+note bottom of ds_journal
+  **⚠️ ПРОБЛЕМА:**
+  Все журналы в одной папке.
+  Врач может открыть
+  журнал другого врача.
+end note
+
+@enduml

@@ -1,0 +1,59 @@
+@startuml DFD_Level1_Warehouse
+skinparam backgroundColor white
+skinparam defaultFontSize 11
+skinparam rectangleBorderColor #444444
+skinparam rectangleBackgroundColor #E8F4FD
+skinparam databaseBorderColor #444444
+skinparam databaseBackgroundColor #FFF3E0
+skinparam actorBorderColor #444444
+
+title DFD Level 1 — Складской учёт (As-Is)
+caption Домен: Учёт товарно-материальных ценностей (ТМЦ)
+
+' === Внешние сущности ===
+actor "Сотрудник\nсклада" as warehouse_keeper
+actor "Бухгалтер" as bookkeeper
+
+rectangle "Поставщики" as suppliers #E0E0E0
+
+' === Процессы ===
+rectangle "4.1\n\n**Приёмка**\n**ТМЦ**" as p_receive #BBDEFB
+rectangle "4.2\n\n**Списание/**\n**выдача ТМЦ**" as p_issue #BBDEFB
+rectangle "4.3\n\n**Синхронизация**\n**с бухгалтерией**" as p_sync #BBDEFB
+
+' === Хранилища данных ===
+database "D7: 1С Торговля и склад\n\n//Файловый режим//\n**Номенклатура, остатки,**\n**приходные/расходные накладные**" as ds_1c_warehouse
+database "D6: 1С Бухгалтерия\n\n//Файловый режим//\n**Бухгалтерские проводки,**\n**стоимость ТМЦ**" as ds_1c_buh
+
+' === Потоки данных ===
+suppliers --> p_receive : "Накладные,\nсчета-фактуры"
+warehouse_keeper --> p_receive : "Акт приёмки,\nданные о ТМЦ"
+p_receive --> ds_1c_warehouse : "Приходная накладная:\nноменклатура, количество,\nцена, поставщик"
+
+warehouse_keeper --> p_issue : "Заявка на выдачу/\nсписание"
+ds_1c_warehouse --> p_issue : "Остатки ТМЦ"
+p_issue --> ds_1c_warehouse : "Расходная накладная:\nноменклатура, количество,\nполучатель"
+
+ds_1c_warehouse --> p_sync : "Данные о движении ТМЦ"
+p_sync --> ds_1c_buh : "Бухгалтерские проводки\nпо ТМЦ"
+ds_1c_buh --> p_sync : "Стоимостные данные"
+
+bookkeeper --> p_sync : "Сверка данных"
+
+note right of p_sync
+  **⚠️ ПРОБЛЕМА:**
+  Обмен между 1С:Торговля и 1С:Бухгалтерия
+  через OLE — внутриплатформенный
+  протокол без шифрования.
+  Обмен не логируется.
+end note
+
+note bottom of ds_1c_warehouse
+  В этом домене ПДн минимальны
+  (только данные поставщиков —
+  контактные лица).
+  Основной риск — целостность
+  данных и доступ.
+end note
+
+@enduml
