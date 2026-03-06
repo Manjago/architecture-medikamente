@@ -38,18 +38,27 @@
 2. **Созданы DFD-диаграммы (as-is)** для четырёх доменов + контекстная
 3. **Проведён аудит безопасности** — составлен список проблемных зон
 4. На DFD-диаграммах отмечены проблемы безопасности (note-блоки)
+5. **Составлен список данных для защиты** со способами защиты для каждой категории
+6. **Разработан механизм тегирования данных** — схема классификации, примеры, план внедрения
 
-### Файлы
+### Диаграммы
 
-| Файл | Описание |
-|------|----------|
-| `c4_asis.puml` | C4 Container Diagram — текущая архитектура «Медикаменте» |
-| `dfd_level0_context.puml` | DFD Level 0 — контекстная диаграмма (общий вид системы) |
-| `dfd_level1_patient_registration.puml` | DFD Level 1 — Регистрация и учёт пациентов |
-| `dfd_level1_medical_care.puml` | DFD Level 1 — Приём и лечение |
-| `dfd_level1_finance.puml` | DFD Level 1 — Финансы и оплата |
-| `dfd_level1_warehouse.puml` | DFD Level 1 — Складской учёт (ТМЦ) |
-| `problems_list.md` | Список проблемных зон с аудитом безопасности |
+| Диаграмма | Исходник (.puml) | Рендер (.png) |
+|-----------|-----------------|---------------|
+| C4 Container (As-Is) | [c4_asis.puml](Task1/c4_asis.puml) | [c4_asis.png](Task1/c4_asis.png) |
+| DFD Level 0 — Контекст | [dfd_level0_context.puml](Task1/dfd_level0_context.puml) | [dfd_level0_context.png](Task1/dfd_level0_context.png) |
+| DFD Level 1 — Регистрация и учёт пациентов | [dfd_level1_patient_registration.puml](Task1/dfd_level1_patient_registration.puml) | [dfd_level1_patient_registration.png](Task1/dfd_level1_patient_registration.png) |
+| DFD Level 1 — Приём и лечение | [dfd_level1_medical_care.puml](Task1/dfd_level1_medical_care.puml) | [dfd_level1_medical_care.png](Task1/dfd_level1_medical_care.png) |
+| DFD Level 1 — Финансы и оплата | [dfd_level1_finance.puml](Task1/dfd_level1_finance.puml) | [dfd_level1_finance.png](Task1/dfd_level1_finance.png) |
+| DFD Level 1 — Складской учёт | [dfd_level1_warehouse.puml](Task1/dfd_level1_warehouse.puml) | [dfd_level1_warehouse.png](Task1/dfd_level1_warehouse.png) |
+
+### Документы
+
+| Документ | Описание |
+|----------|----------|
+| [problems_list.md](Task1/problems_list.md) | Список проблемных зон (18 проблем) с аудитом безопасности, ссылками на 152-ФЗ и принципы PbD |
+| [data_protection_list.md](Task1/data_protection_list.md) | Список данных для защиты: классификация по категориям, способы защиты (шифрование, обфускация, обезличивание) |
+| [tagging_mechanism.md](Task1/tagging_mechanism.md) | Механизм тегирования данных: схема классификации, примеры разметки, автоматические политики, план внедрения |
 
 ### Подход к DFD
 
@@ -72,7 +81,7 @@ DFD-диаграммы сгруппированы по бизнес-домена
 - 🟠 **5 высоких** — избыточный сбор данных, передача ПДн без защиты, отсутствие классификации
 - 🟡 **8 средних** — отсутствие 2FA, мониторинга аномалий, Data Lineage, политик
 
-Текущее состояние системы не соответствует требованиям 152-ФЗ для УЗ-2 (специальные ПДн, < 100 000 субъектов) практически по всем пунктам, кроме локализации данных.
+Текущее состояние системы не соответствует требованиям 152-ФЗ для **УЗ-2** (специальные ПДн, < 100 000 субъектов) практически по всем пунктам, кроме локализации данных.
 
 ---
 
