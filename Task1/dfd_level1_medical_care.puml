@@ -1,0 +1,71 @@
+@startuml DFD_Level1_MedicalCare
+skinparam backgroundColor white
+skinparam defaultFontSize 11
+skinparam rectangleBorderColor #444444
+skinparam rectangleBackgroundColor #E8F4FD
+skinparam databaseBorderColor #444444
+skinparam databaseBackgroundColor #FFF3E0
+skinparam actorBorderColor #444444
+
+title DFD Level 1 — Приём и лечение (As-Is)
+caption Домен: Приём пациента, работа врача, взаимодействие с лабораторией
+
+' === Внешние сущности ===
+actor "Врач\n(специалист)" as doctor
+actor "Администратор\n(ресепшен)" as admin
+actor "Пациент" as patient
+
+rectangle "Лаборатория\n(внешняя)" as lab #E0E0E0
+
+' === Процессы ===
+rectangle "2.1\n\n**Приём**\n**пациента**" as p_visit #BBDEFB
+rectangle "2.2\n\n**Оформление**\n**направления**\n**на анализы**" as p_lab_order #BBDEFB
+rectangle "2.3\n\n**Получение и**\n**регистрация**\n**результатов**" as p_lab_results #BBDEFB
+
+' === Хранилища данных ===
+database "D2: Journal-Doctor-FIO.xlsx\n\n//Журнал записей к специалисту//\n**Содержит: ФИО пациента,**\n**дата, диагноз, назначения**" as ds_journal
+database "D3: Папка Pacient-FIO-BD/\n\n//Файлы пациента//\n**Мед. заключения, результаты,**\n**направления**" as ds_files
+database "D4: RegistryByDate.xlsx\n\n//Реестр анализов за день//\n**По файлу на дату**\n**Содержит: ФИО, вид анализа,**\n**результат**" as ds_lab_registry
+
+' === Потоки данных ===
+doctor --> p_visit : "Осмотр, диагноз,\nназначения"
+p_visit --> ds_journal : "Запись: диагноз,\nназначения, рекомендации"
+p_visit --> ds_files : "Мед. заключение\n(скан/PDF)"
+
+ds_journal --> p_visit : "История приёмов\nпациента"
+ds_files --> p_visit : "Предыдущие\nзаключения и анализы"
+
+doctor --> p_lab_order : "Направление\nна анализы"
+p_lab_order --> ds_files : "Копия направления\n(скан)"
+p_lab_order --> lab : "ФИО пациента,\nдата рождения,\nвид анализа"
+
+lab --> p_lab_results : "Результаты анализов\n(бумага/email)"
+p_lab_results --> ds_lab_registry : "ФИО, дата, вид\nанализа, результат"
+p_lab_results --> ds_files : "Скан/PDF\nрезультата"
+
+admin --> p_lab_results : "Ручная регистрация\nрезультатов из лаборатории"
+
+note right of p_lab_order
+  **⚠️ ПРОБЛЕМА:**
+  ПДн пациента (ФИО, дата рождения)
+  передаются в лабораторию
+  без договора об обработке ПДн
+  и без шифрования (email/бумага).
+end note
+
+note right of ds_lab_registry
+  **⚠️ ПРОБЛЕМА:**
+  Реестр содержит мед. данные
+  (специальные ПДн) в открытом виде.
+  Доступен всем с доменной учёткой.
+end note
+
+note bottom of p_visit
+  **⚠️ ПРОБЛЕМА:**
+  Врач имеет доступ к папкам
+  ВСЕХ пациентов, а не только своих.
+  Нет ограничения по принципу
+  «need to know».
+end note
+
+@enduml

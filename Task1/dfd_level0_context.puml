@@ -1,0 +1,53 @@
+@startuml DFD_Level0_Context
+skinparam backgroundColor white
+skinparam defaultFontSize 12
+skinparam rectangleBorderColor #444444
+skinparam rectangleBackgroundColor #E8F4FD
+skinparam databaseBorderColor #444444
+skinparam databaseBackgroundColor #FFF3E0
+skinparam actorBorderColor #444444
+
+title DFD Level 0 — Контекстная диаграмма «Медикаменте» (As-Is)
+
+' === Внешние сущности ===
+actor "Пациент" as patient
+actor "Врач\n(специалист)" as doctor
+actor "Администратор\n(ресепшен)" as admin
+actor "Бухгалтер" as bookkeeper
+actor "Кассир" as cassier
+actor "Сотрудник\nсклада" as warehouse_keeper
+
+rectangle "Лаборатория\n(внешняя)" as lab #E0E0E0
+
+' === Единый процесс системы ===
+rectangle "0\n\n**МЕДИКАМЕНТЕ**\n\nУправление\nмедицинскими\nуслугами" as medikamente #BBDEFB
+
+' === Потоки данных ===
+patient --> medikamente : "ФИО, телефон, дата рождения,\nадрес, место работы,\nхронические заболевания,\nоплата"
+
+medikamente --> patient : "Результаты анализов,\nмедицинские заключения"
+
+doctor --> medikamente : "Записи приёма,\nназначения, диагнозы"
+
+medikamente --> doctor : "Журнал записей,\nданные пациента,\nрезультаты анализов"
+
+admin --> medikamente : "Данные пациента (анкета),\nзаписи к специалистам"
+
+medikamente --> admin : "Расписание,\nданные пациентов"
+
+bookkeeper --> medikamente : "Платёжные документы,\nначисления зарплат"
+
+medikamente --> bookkeeper : "Данные для отчётности,\nинформация о платежах"
+
+cassier --> medikamente : "Информация о принятии оплаты"
+
+medikamente --> cassier : "Сумма к оплате,\nданные об услуге"
+
+warehouse_keeper --> medikamente : "Данные о приёмке/\nсписании ТМЦ"
+
+medikamente --> warehouse_keeper : "Остатки ТМЦ,\nзаявки на закупку"
+
+lab --> medikamente : "Результаты анализов"
+medikamente --> lab : "Направления на анализы,\nданные пациента (ФИО, дата рождения)"
+
+@enduml

@@ -1,0 +1,137 @@
+@startuml C4_Container_ToBe_Core
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_WITH_LEGEND()
+LAYOUT_TOP_DOWN()
+
+title Медикаменте — C4 Container: Core Platform (To-Be)
+caption Клиентские приложения, Security Layer, бизнес-сервисы, слой данных
+
+' ============================================================
+' ПЕРСОНЫ
+' ============================================================
+Person(patient, "Пациент", "Самозапись, просмотр\nсвоих данных, оплата")
+Person(doctor, "Врач", "Приём, журнал,\nназначения")
+Person(admin, "Администратор", "Запись пациентов,\nрасписание")
+Person(staff, "Кассир / Бухгалтер /\nСклад", "Оплата, бухучёт,\nучёт ТМЦ")
+Person(it_admin, "IT-администратор", "Мониторинг,\nаудит, доступ")
+
+' ============================================================
+' ВНЕШНИЕ СИСТЕМЫ
+' ============================================================
+System_Ext(laboratory, "Лаборатория", "API-интеграция")
+System_Ext(payment_provider, "Платёжная система", "Эквайринг")
+System_Ext(fns, "ФНС", "Отчётность")
+System_Ext(notification_gw, "Сервис уведомлений", "SMS, Push,\nголосовой робот")
+
+' ============================================================
+' ГРАНИЦА СИСТЕМЫ
+' ============================================================
+Enterprise_Boundary(medikamente, "МЕДИКАМЕНТЕ") {
+
+  ' --- Клиентские приложения ---
+  Container(patient_portal, "Patient Portal", "React SPA", "Самозапись, анализы, оплата")
+  Container(mobile_app, "Mobile App", "React Native", "Мобильное приложение пациента")
+  Container(reception_portal, "Reception Portal", "React SPA", "Запись, расписание, реестр")
+  Container(staff_portal, "Staff Portal", "React SPA", "Врач, кассир, бухгалтер, склад")
+
+  ' --- Security Layer ---
+  Container(waf, "WAF", "ModSecurity", "Защита от XSS, SQLi,\nrate limiting L7")
+  Container(api_gw, "API Gateway", "Spring Cloud Gateway", "JWT-валидация, routing,\ndata projection по тегам,\naudit log")
+  Container(keycloak, "Keycloak", "IAM / SSO", "OAuth 2.0, OIDC, 2FA,\nуправление ролями,\nLDAP-федерация с AD")
+  Container(opa, "OPA", "Open Policy Agent", "ABAC-политики:\nврач→свои пациенты,\nфильтрация по тегам")
+  Container(vault, "Vault", "HashiCorp Vault", "Ключи шифрования,\nсекреты, сертификаты mTLS")
+
+  ' --- Бизнес-сервисы ---
+  Container(patient_svc, "Patient Service", "Java / Spring Boot", "Регистрация, профиль,\nмедкарта")
+  Container(appointment_svc, "Appointment Service", "Java / Spring Boot", "Расписание, запись,\nуведомления")
+  Container(medical_svc, "Medical Service", "Java / Spring Boot", "Приём, диагнозы,\nжурнал врача")
+  Container(lab_svc, "Lab Integration", "Java / Spring Boot", "Направления, результаты.\nПсевдонимизация\nпри передаче")
+  Container(payment_svc, "Payment Service", "Java / Spring Boot", "Платежи, эквайринг,\nинтеграция с ККМ")
+  Container(accounting_svc, "Accounting Service", "Java / Spring Boot", "Бухгалтерия, отчётность,\nинтеграция с ФНС")
+  Container(inventory_svc, "Inventory Service", "Java / Spring Boot", "Складской учёт ТМЦ")
+  Container(notification_svc, "Notification Service", "Java / Spring Boot", "Отправка уведомлений.\nБез ПДн: patient_id + шаблон")
+  Container(crm_svc, "CRM Service", "Java / Spring Boot", "Истории взаимодействий")
+
+  ' --- Слой данных ---
+  ContainerDb(pg_main, "PostgreSQL", "Primary DB", "Пациенты, приёмы, платежи.\nRLS, TDE, column encryption")
+  ContainerDb(pg_accounting, "PostgreSQL", "Accounting DB", "Финансы, зарплаты, кадры.\nИзолированная БД")
+  ContainerDb(pg_inventory, "PostgreSQL", "Inventory DB", "ТМЦ, номенклатура")
+  ContainerQueue(kafka, "Apache Kafka", "Event Bus", "Межсервисные события,\nCDC, аудит")
+
+  ' --- Legacy ---
+  Container(ad, "Active Directory", "LDAP", "Доменные учётки (legacy),\nфедерация через Keycloak")
+}
+
+' ============================================================
+' СВЯЗИ: Персоны → Клиенты
+' ============================================================
+Rel_D(patient, patient_portal, "Веб", "HTTPS")
+Rel_D(patient, mobile_app, "Мобильное", "HTTPS")
+Rel_D(admin, reception_portal, " ", "HTTPS")
+Rel_D(doctor, staff_portal, " ", "HTTPS")
+Rel_D(staff, staff_portal, " ", "HTTPS")
+Rel_D(it_admin, staff_portal, " ", "HTTPS")
+
+' ============================================================
+' СВЯЗИ: Клиенты → WAF → Gateway
+' ============================================================
+Rel_D(patient_portal, waf, " ", "HTTPS")
+Rel_D(mobile_app, waf, " ", "HTTPS")
+Rel_D(reception_portal, waf, " ", "HTTPS")
+Rel_D(staff_portal, waf, " ", "HTTPS")
+Rel_D(waf, api_gw, "Фильтрованный трафик", "HTTPS")
+
+' ============================================================
+' СВЯЗИ: Gateway ↔ Security
+' ============================================================
+Rel_R(api_gw, keycloak, "Валидация JWT", "HTTPS")
+Rel_L(api_gw, opa, "ABAC-проверка", "HTTPS")
+Rel_D(keycloak, ad, "LDAP Federation", "LDAPS")
+Rel_D(keycloak, vault, "Ключи подписи JWT", "mTLS")
+
+' ============================================================
+' СВЯЗИ: Gateway → Сервисы
+' ============================================================
+Rel_D(api_gw, patient_svc, " ", "mTLS")
+Rel_D(api_gw, appointment_svc, " ", "mTLS")
+Rel_D(api_gw, medical_svc, " ", "mTLS")
+Rel_D(api_gw, lab_svc, " ", "mTLS")
+Rel_D(api_gw, payment_svc, " ", "mTLS")
+Rel_D(api_gw, accounting_svc, " ", "mTLS")
+Rel_D(api_gw, inventory_svc, " ", "mTLS")
+Rel_D(api_gw, crm_svc, " ", "mTLS")
+
+' ============================================================
+' СВЯЗИ: Сервисы → БД
+' ============================================================
+Rel_D(patient_svc, pg_main, " ", "JDBC/TLS")
+Rel_D(appointment_svc, pg_main, " ", "JDBC/TLS")
+Rel_D(medical_svc, pg_main, " ", "JDBC/TLS")
+Rel_D(lab_svc, pg_main, " ", "JDBC/TLS")
+Rel_D(payment_svc, pg_main, " ", "JDBC/TLS")
+Rel_D(crm_svc, pg_main, " ", "JDBC/TLS")
+Rel_D(accounting_svc, pg_accounting, " ", "JDBC/TLS")
+Rel_D(inventory_svc, pg_inventory, " ", "JDBC/TLS")
+
+' ============================================================
+' СВЯЗИ: Сервисы → Kafka
+' ============================================================
+Rel_R(appointment_svc, kafka, "События записей", "mTLS")
+Rel_R(payment_svc, kafka, "События оплат", "mTLS")
+Rel_L(notification_svc, kafka, "Подписка", "mTLS")
+
+' ============================================================
+' СВЯЗИ: Шифрование
+' ============================================================
+Rel_L(pg_main, vault, "Ключи TDE", "mTLS")
+
+' ============================================================
+' СВЯЗИ: Внешние системы
+' ============================================================
+Rel_D(lab_svc, laboratory, "pseudo_id вместо ФИО", "REST/TLS")
+Rel_D(payment_svc, payment_provider, "Транзакции", "REST/TLS")
+Rel_D(accounting_svc, fns, "Отчётность", "API/TLS")
+Rel_D(notification_svc, notification_gw, "SMS/Push\n(без ПДн)", "REST/TLS")
+
+@enduml
