@@ -305,9 +305,11 @@ PostgreSQL → Debezium (CDC) → Kafka → NiFi (ETL + классификаци
 
 ### Диаграммы
 
-| Диаграмма | Файл | Формат |
-|-----------|------|--------|
-| Диаграмма Исикавы — Узкие места при миграции | [ishikawa_migration.drawio](Task4/ishikawa_migration.drawio) | draw.io (открыть на app.diagrams.net) |
+| Диаграмма | Исходник | Рендер |
+|-----------|----------|--------|
+| Диаграмма Исикавы — Узкие места при миграции | [ishikawa_migration.drawio](Task4/ishikawa_migration.drawio) | [ishikawa_migration.png](Task4/ishikawa_migration.png) |
+
+![Диаграмма Исикавы — Узкие места при миграции](Task4/ishikawa_migration.png)
 
 ### Документы
 
