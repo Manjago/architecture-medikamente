@@ -1,0 +1,107 @@
+@startuml C4_Container_ClassificationEngine
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_WITH_LEGEND()
+LAYOUT_TOP_DOWN()
+
+title Медикаменте — C4 Container: Classification Engine (To-Be)
+caption Движок классификации данных перед загрузкой в аналитическое хранилище
+
+' ============================================================
+' ВНЕШНИЕ СИСТЕМЫ И ИСТОЧНИКИ
+' ============================================================
+
+System_Boundary(sources, "Источники данных") {
+  ContainerQueue(kafka_cdc, "Kafka (CDC)", "Event Bus", "CDC-события от Debezium:\nизменения в PostgreSQL\n(пациенты, приёмы, платежи)")
+  Container(nifi_ingest, "NiFi Ingest", "ETL Processor", "Батч-загрузка:\nExcel, CSV, PDF\n(первичная миграция\nи периодический импорт)")
+}
+
+System_Ext(atlas, "Data Catalog\n(Apache Atlas)", "Каталог данных:\nтеги, классификация,\nData Lineage,\nсхемы полей")
+
+System_Ext(opa, "OPA\n(Policy Engine)", "Политики обработки:\nкакие теги → какие действия\n(обезличить, зашифровать,\nзаблокировать)")
+
+' ============================================================
+' CLASSIFICATION ENGINE — ВНУТРЕННЯЯ АРХИТЕКТУРА
+' ============================================================
+
+System_Boundary(engine, "Classification Engine") {
+
+  Container(schema_analyzer, "Schema Analyzer", "Java / Spring Boot", "Анализ структуры входных данных:\n— детекция новых/изменённых полей\n— fingerprint схемы\n— кэш известных схем\n— alert при schema drift")
+
+  Container(rule_engine, "Rule Engine", "Java / Drools", "Классификация по правилам:\n— regex-паттерны (телефон,\n  СНИЛС, ИНН, паспорт, email)\n— словари (коды МКБ-10,\n  названия препаратов)\n— эвристики по имени колонки\n  (fio, phone, diagnosis)")
+
+  Container(pii_detector, "PII Detector", "Python / Presidio + spaCy", "NER-based обнаружение ПДн:\n— ФИО (PERSON)\n— Адреса (LOCATION)\n— Даты рождения (DATE)\n— Медицинские термины\n— Пользовательские recognizers\n  для российских ПДн")
+
+  Container(tag_assigner, "Tag Assigner", "Java / Spring Boot", "Присвоение тегов по результатам:\n— Чувствительность:\n  RESTRICTED / CONFIDENTIAL /\n  INTERNAL / PUBLIC\n— Домен: MEDICAL / FINANCIAL /\n  HR / INVENTORY\n— Регуляторный: PDN_SPECIAL /\n  PDN_GENERAL / PDN_NONE\n— Processing: ENCRYPT_AT_REST /\n  MASK_IN_LOGS / ANONYMIZE")
+
+  Container(policy_enforcer, "Policy Enforcer", "Java / Spring Boot", "Применение политик по тегам:\n— Маршрутизация в зону хранилища\n  (Raw / Curated / Analytics)\n— Определение трансформаций\n  (псевдонимизация, обезличивание,\n  шифрование, маскирование)\n— Блокировка при обнаружении\n  неразмеченных RESTRICTED-данных")
+
+  ContainerDb(schema_cache, "Schema Cache", "Redis", "Кэш fingerprints\nизвестных схем.\nTTL = 24 часа.\nHit → skip re-classification")
+
+  ContainerDb(rules_repo, "Rules Repository", "PostgreSQL", "Хранилище правил:\nregex-паттерны, словари,\nпороги уверенности,\nверсионирование правил")
+
+  ContainerQueue(internal_queue, "Internal Queue", "Kafka topic:\nclassification-pipeline", "Внутренняя очередь\nмежду этапами\nклассификации")
+}
+
+' ============================================================
+' ВЫХОДНЫЕ ХРАНИЛИЩА
+' ============================================================
+
+System_Boundary(storage, "Аналитическое хранилище") {
+  ContainerDb(minio_raw, "MinIO", "Raw Zone", "Сырые данные.\nШифрование at rest (AES-256).\nДоступ: только ETL.\nRetention: по политике")
+
+  ContainerDb(ch_curated, "ClickHouse", "Curated Zone", "Псевдонимизированные данные.\npatient_id вместо ФИО.\nВитрины по ролям.\nДоступ: по RBAC")
+
+  ContainerDb(ch_analytics, "ClickHouse", "Analytics Zone", "Полностью обезличенные\nагрегаты и статистика.\nНет ПДн.\nСвободный доступ\nдля аналитиков")
+}
+
+' ============================================================
+' МОНИТОРИНГ
+' ============================================================
+
+System_Ext(monitoring, "Мониторинг\n(Victoria Metrics\n+ Grafana)", "Метрики движка:\nthroughput, latency,\nrecall, precision,\nunclassified rate,\nschema drift alerts")
+
+' ============================================================
+' СВЯЗИ: Источники → Engine
+' ============================================================
+
+Rel_D(kafka_cdc, schema_analyzer, "CDC-события\n(streaming)", "Kafka/mTLS")
+Rel_D(nifi_ingest, schema_analyzer, "Батчи данных\n(Excel, CSV, PDF)", "REST/mTLS")
+
+' ============================================================
+' СВЯЗИ: Внутри Engine (pipeline)
+' ============================================================
+
+Rel_D(schema_analyzer, schema_cache, "Проверка / сохранение\nfingerprint схемы", "Redis protocol")
+Rel_D(schema_analyzer, internal_queue, "Данные +\nметаданные схемы", "Kafka/mTLS")
+Rel_D(internal_queue, rule_engine, "Потребление\nсобытий", "Kafka/mTLS")
+
+Rel_D(rule_engine, rules_repo, "Чтение правил\nи словарей", "JDBC/TLS")
+Rel_D(rule_engine, pii_detector, "Неклассифицированные\nполя (confidence < 0.8)", "REST/mTLS")
+Rel_D(rule_engine, tag_assigner, "Классифицированные поля\n+ confidence score", "mTLS")
+
+Rel_D(pii_detector, tag_assigner, "NER-результаты:\nentity type + score", "REST/mTLS")
+
+Rel_D(tag_assigner, atlas, "Регистрация тегов,\nlineage, классификация", "REST/TLS")
+Rel_D(tag_assigner, policy_enforcer, "Данные + теги", "mTLS")
+
+Rel_D(policy_enforcer, opa, "Запрос политик\nпо тегам", "REST/mTLS")
+
+' ============================================================
+' СВЯЗИ: Engine → Хранилища
+' ============================================================
+
+Rel_D(policy_enforcer, minio_raw, "Сырые данные\n→ Raw Zone", "S3/TLS")
+Rel_D(policy_enforcer, ch_curated, "Псевдонимизированные\n→ Curated Zone", "JDBC/TLS")
+Rel_D(policy_enforcer, ch_analytics, "Обезличенные\n→ Analytics Zone", "JDBC/TLS")
+
+' ============================================================
+' СВЯЗИ: Мониторинг
+' ============================================================
+
+Rel_R(schema_analyzer, monitoring, "Метрики:\nschema drift rate", "Prometheus")
+Rel_R(rule_engine, monitoring, "Метрики:\nthroughput, latency", "Prometheus")
+Rel_R(pii_detector, monitoring, "Метрики:\nprecision, recall", "Prometheus")
+Rel_R(policy_enforcer, monitoring, "Метрики:\nrouting stats", "Prometheus")
+
+@enduml

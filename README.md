@@ -401,4 +401,43 @@ PostgreSQL → Debezium (CDC) → Kafka → NiFi (ETL + классификаци
 
 ## Task6 — Классификация данных
 
-*(будет заполнено)*
+### Что сделано
+
+1. **C4 Container диаграмма движка классификации** — 6 внутренних компонентов, pipeline обработки, связи с Data Catalog, OPA, хранилищем
+2. **Архитектура движка** — Schema Analyzer, Rule Engine, PII Detector (Presidio), Tag Assigner, Policy Enforcer
+3. **Организация слоёв хранилища** — Raw Zone → Curated Zone → Analytics Zone с описанием мер защиты
+4. **Метрики эффективности** — качественные (recall, precision, F1) и операционные (throughput, latency, cache hit rate)
+5. **Scalability** — горизонтальное масштабирование через Kafka consumer groups и K8s HPA, дорожная карта от MVP до 10+ филиалов
+
+### Диаграммы
+
+| Диаграмма | Исходник (.puml) | Рендер (.png) |
+|-----------|-----------------|---------------|
+| C4 Container: Classification Engine | [c4_classification_engine.puml](Task6/c4_classification_engine.puml) | [c4_classification_engine.png](Task6/c4_classification_engine.png) |
+
+### Документы
+
+| Документ | Описание |
+|----------|----------|
+| [classification_engine_report.md](Task6/classification_engine_report.md) | Полный документ: архитектура движка, слои хранилища, метрики, scalability |
+
+### Архитектура движка классификации
+
+Pipeline из 6 компонентов:
+
+```
+Источники (Kafka CDC / NiFi batch)
+    → Schema Analyzer (детекция schema drift, кэш fingerprints)
+    → Rule Engine (regex, словари, эвристики — быстрый первый проход)
+    → PII Detector (Presidio/spaCy NER — для неуверенных классификаций)
+    → Tag Assigner (присвоение тегов: RESTRICTED/CONFIDENTIAL/INTERNAL/PUBLIC + домен + регуляторный)
+    → Policy Enforcer (маршрутизация в зоны хранилища + трансформации)
+    → Raw Zone / Curated Zone / Analytics Zone
+```
+
+**Ключевые решения:**
+- **Гибридный подход:** Rule Engine (regex, 80% случаев, < 1ms) + NER/Presidio (20%, < 200ms) — баланс скорости и точности
+- **Карантинная зона:** неклассифицированные данные не попадают в Curated/Analytics — Privacy by Design (default deny)
+- **Schema drift detection:** fingerprint схемы → Redis cache → alert при изменениях
+- **Recall ≥ 95%** как главная метрика: лучше перезащитить, чем пропустить ПДн
+- **Scalability:** Kafka consumer groups + K8s HPA — от 1 pod (MVP) до 10+ pod (масштаб)
