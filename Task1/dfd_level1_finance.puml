@@ -1,0 +1,77 @@
+@startuml DFD_Level1_Finance
+skinparam backgroundColor white
+skinparam defaultFontSize 11
+skinparam rectangleBorderColor #444444
+skinparam rectangleBackgroundColor #E8F4FD
+skinparam databaseBorderColor #444444
+skinparam databaseBackgroundColor #FFF3E0
+skinparam actorBorderColor #444444
+
+title DFD Level 1 — Финансы и оплата (As-Is)
+caption Домен: Оплата услуг, кассовые операции, бухгалтерский учёт
+
+' === Внешние сущности ===
+actor "Пациент" as patient
+actor "Кассир" as cassier
+actor "Бухгалтер" as bookkeeper
+
+rectangle "ФНС\n(налоговая)" as fns #E0E0E0
+
+' === Процессы ===
+rectangle "3.1\n\n**Приём**\n**оплаты**" as p_payment #BBDEFB
+rectangle "3.2\n\n**Фискализация**\n**платежа**" as p_fiscal #BBDEFB
+rectangle "3.3\n\n**Процессинг**\n**платежей**" as p_processing #BBDEFB
+rectangle "3.4\n\n**Формирование**\n**отчётности**" as p_reporting #BBDEFB
+
+' === Хранилища данных ===
+database "D5: ККМ\n\n//Контрольно-кассовая машина//\n**Хранит чеки, суммы,**\n**дата/время операции**" as ds_kkm
+database "D6: 1С Бухгалтерия\n\n//Файловый режим//\n**Платежи, зарплаты, кадры,**\n**налоговая отчётность**" as ds_1c_buh
+database "D1: Patients.xlsx\n\n//Список пациентов//\n**(дублирование данных)**" as ds_patients
+
+' === Потоки данных ===
+patient --> p_payment : "Денежные средства,\nФИО (для чека)"
+
+cassier --> p_payment : "Ввод суммы,\nвыбор услуги"
+p_payment --> ds_patients : "Сверка ФИО\nпациента (чтение)"
+
+p_payment --> p_fiscal : "Сумма, услуга,\nФИО пациента"
+p_fiscal --> ds_kkm : "Фискальный чек"
+ds_kkm --> p_fiscal : "Номер чека,\nподтверждение"
+
+p_fiscal --> patient : "Кассовый чек"
+
+ds_kkm --> p_processing : "Информация о принятии\nденежных средств\n(TCP/IP-OLE)"
+p_processing --> ds_1c_buh : "Платёжная операция:\nсумма, дата, услуга,\nданные плательщика"
+
+bookkeeper --> p_processing : "Сверка и\nкорректировки"
+bookkeeper --> p_reporting : "Формирование\nотчётов"
+
+ds_1c_buh --> p_reporting : "Данные по платежам,\nзарплаты, налоги"
+p_reporting --> fns : "Налоговая отчётность"
+p_reporting --> bookkeeper : "P&L, управленческие\nотчёты"
+
+note right of ds_1c_buh
+  **⚠️ ПРОБЛЕМА:**
+  1С содержит ФИО пациентов,
+  данные сотрудников (зарплаты),
+  кадровый учёт — всё в одной базе.
+  Бухгалтер видит всё.
+end note
+
+note right of p_payment
+  **⚠️ ПРОБЛЕМА:**
+  Кассир сверяет данные пациента
+  по Patients.xlsx — видит ВСЕ данные
+  всех пациентов, включая адреса,
+  хронические заболевания.
+end note
+
+note bottom of ds_kkm
+  **⚠️ ПРОБЛЕМА:**
+  Связь ККМ → 1С через TCP/IP
+  без шифрования в локальной сети.
+  Данные о платежах передаются
+  в открытом виде.
+end note
+
+@enduml

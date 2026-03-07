@@ -1,0 +1,79 @@
+@startuml C4_AsIs_Medikamente
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+title Медикаменте — C4 Container Diagram (As-Is)
+
+' --- Персоны ---
+Person(doctor, "Doctor", "Специалист-медик")
+Person(admin, "Administrator", "Сотрудник ресепшена")
+Person(bookkeeper, "Bookkeeper", "Бухгалтер")
+Person(warehouse, "Warehouse keeper", "Сотрудник склада")
+Person(cassier, "Cassier", "Кассир")
+Person_Ext(patient, "Patient", "Пациент")
+
+' --- Внешние системы ---
+System_Ext(laboratory, "Laboratory", "Медицинская лаборатория")
+
+' --- Граница системы МЕДИКАМЕНТЕ ---
+Enterprise_Boundary(medikamente, "МЕДИКАМЕНТЕ") {
+
+  ' --- FileServer ---
+  System_Boundary(fileserver, "FileServer") {
+
+    ' --- File system ---
+    System_Boundary(filesystem, "File system — Хранилище файлов на диске") {
+
+      ' --- Journals ---
+      System_Boundary(journals_folder, "Journals — Папка") {
+        Container(journal_excel, "Journal-Doctor-FIO", "Excel file", "Журнал записей к одному специалисту (по файлу на каждого врача)")
+      }
+
+      ' --- Patients ---
+      System_Boundary(patients_folder, "Patients — Папка") {
+        Container(patients_excel, "Patients", "Excel file", "Excel-файл со списком пациентов")
+
+        System_Boundary(patient1_folder, "Pacient1-FIO-BD — Папка") {
+          Container(data_files, "Data file", "Any file", "Файлы пациента в разных форматах (сканы, PDF, JPG)")
+        }
+      }
+
+      ' --- Laboratory Registry ---
+      System_Boundary(lab_registry_folder, "Laboratory Registry — Папка") {
+        Container(registry_by_date, "RegistryByDate", "Excel file", "Реестр анализов за день (по файлу на каждый день)")
+      }
+    }
+
+    ' --- Серверные системы ---
+    Container(accounting_1c, "1С Бухгалтерия предприятия", "Software System", "Бухгалтерская система учёта. Работает в файловом режиме")
+    Container(warehouse_1c, "1С Торговля и склад", "Software System", "Складская система учёта. Работает в файловом режиме")
+    Container(exchange, "Exchange Mail Server", "Software System", "Почтовый сервис внутренней почты")
+  }
+
+  ' --- ККМ ---
+  Container(kkm, "ККМ", "Software System", "Контрольно-кассовая машина")
+}
+
+' --- Связи: Doctor ---
+Rel(doctor, journal_excel, "Просмотр и редактирование своего журнала")
+
+' --- Связи: Administrator ---
+Rel(admin, journal_excel, "Запись пациента к специалисту")
+Rel(admin, patients_excel, "Регистрация пациента в системе")
+Rel(admin, data_files, "Регистрация файла с данными пациента")
+
+' --- Связи: Bookkeeper ---
+Rel(bookkeeper, accounting_1c, "Процессинг платежей")
+
+' --- Связи: Warehouse keeper ---
+Rel(warehouse, warehouse_1c, "Учёт ТМЦ")
+
+' --- Связи: Patient & Cassier ---
+Rel(patient, cassier, "Оплата за медицинские услуги")
+Rel(cassier, kkm, "Принятие оплаты")
+
+' --- Связи: Между системами ---
+Rel(kkm, accounting_1c, "Информация о принятии денежных средств", "TCP/IP-OLE")
+BiRel(accounting_1c, warehouse_1c, "Внутриплатформенный обмен данными", "OLE")
+
+SHOW_LEGEND()
+@enduml

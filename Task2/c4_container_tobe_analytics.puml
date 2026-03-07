@@ -1,0 +1,102 @@
+@startuml C4_Container_ToBe_Analytics
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_WITH_LEGEND()
+LAYOUT_TOP_DOWN()
+
+title Медикаменте — C4 Container: Analytics & Observability (To-Be)
+caption Аналитический слой с обезличиванием данных, мониторинг и аудит
+
+' ============================================================
+' ПЕРСОНЫ
+' ============================================================
+Person(analyst, "Бизнес-аналитик", "BI-отчёты на\nобезличенных данных")
+Person(it_admin, "IT-администратор", "Мониторинг, аудит,\nincident response")
+
+' ============================================================
+' ССЫЛКИ НА CORE PLATFORM (показаны как контейнеры)
+' ============================================================
+System_Boundary(core_ref, "Core Platform (см. диаграмму Core)") {
+  ContainerDb(pg_main, "PostgreSQL", "Primary DB", "Бизнес-данные:\nпациенты, приёмы, платежи.\nRLS, TDE")
+  ContainerDb(pg_accounting, "PostgreSQL", "Accounting DB", "Финансы, зарплаты")
+  ContainerDb(pg_inventory, "PostgreSQL", "Inventory DB", "ТМЦ, номенклатура")
+  ContainerQueue(kafka, "Apache Kafka", "Event Bus", "Межсервисные события")
+  Container(api_gw, "API Gateway", "Spring Cloud Gateway", "Логи доступа")
+}
+
+' ============================================================
+' АНАЛИТИЧЕСКИЙ СЛОЙ
+' ============================================================
+System_Boundary(analytics_layer, "Analytics Layer — Privacy by Design") {
+
+  Container(debezium, "Debezium", "CDC Connector", "Change Data Capture:\nзахват изменений\nиз PostgreSQL")
+
+  Container(nifi, "Apache NiFi", "ETL / Data Integration", "Загрузка из источников,\nклассификация данных,\nтегирование полей,\nобезличивание перед\nзагрузкой в Analytics Zone")
+
+  ContainerDb(minio, "MinIO", "S3-compatible", "**Raw Zone**\nСырые данные из источников.\nШифрование at rest (AES-256).\nДоступ: только ETL-сервисы")
+
+  ContainerDb(clickhouse_curated, "ClickHouse", "Curated Zone", "**Curated Zone**\nПсевдонимизированные данные.\nВитрины по ролям.\npatient_id вместо ФИО")
+
+  ContainerDb(clickhouse_analytics, "ClickHouse", "Analytics Zone", "**Analytics Zone**\nПолностью обезличенные данные.\nАгрегаты, статистика.\nНет ПДн — свободный доступ\nдля аналитиков")
+
+  Container(data_catalog, "Data Catalog", "Apache Atlas", "Каталог данных:\n- Теги чувствительности\n- Доменные теги\n- Data Lineage\n- Классификация полей")
+
+  Container(classification_engine, "Classification Engine", "Java / Presidio", "Автоматическое обнаружение\nПДн в данных.\nПрисвоение тегов:\nRESTRICTED, CONFIDENTIAL,\nINTERNAL, PUBLIC")
+
+  Container(bi_platform, "BI Platform", "Apache Superset", "Дашборды, отчёты.\nПодключена ТОЛЬКО\nк Analytics Zone\n(обезличенные данные)")
+}
+
+' ============================================================
+' МОНИТОРИНГ И АУДИТ
+' ============================================================
+System_Boundary(observability_layer, "Observability Layer") {
+
+  Container(audit_svc, "Audit Service", "ELK / Loki", "Централизованные логи.\nAudit trail: кто, когда,\nк каким данным обращался.\nМаскирование ПДн в логах")
+
+  Container(siem, "SIEM", "Wazuh", "Обнаружение аномалий:\n- массовое скачивание\n- доступ в нерабочее время\n- обращение к чужим данным\nAlerts → IT-администратор")
+
+  Container(monitoring, "Мониторинг", "Victoria Metrics\n+ Grafana", "Метрики сервисов,\nдашборды SLA,\nалертинг по порогам")
+
+  Container(dlp, "DLP", "Data Loss Prevention", "Мониторинг утечек:\nсканирование исходящего\nтрафика на наличие ПДн.\nБлокировка bulk export\nдля RESTRICTED-данных")
+}
+
+' ============================================================
+' СВЯЗИ: CDC → ETL → Хранилище
+' ============================================================
+Rel_D(pg_main, debezium, "CDC: захват изменений", "WAL")
+Rel_D(pg_accounting, debezium, "CDC", "WAL")
+Rel_D(pg_inventory, debezium, "CDC", "WAL")
+Rel_D(debezium, kafka, "CDC-события", "mTLS")
+Rel_D(kafka, nifi, "Потребление событий", "mTLS")
+
+' ============================================================
+' СВЯЗИ: NiFi → Зоны хранения
+' ============================================================
+Rel_D(nifi, minio, "Сырые данные → Raw Zone", "S3/TLS")
+Rel_D(nifi, classification_engine, "Данные на классификацию", "mTLS")
+Rel_R(classification_engine, data_catalog, "Регистрация тегов", "REST/TLS")
+Rel_D(nifi, clickhouse_curated, "Псевдонимизированные\nданные → Curated", "JDBC/TLS")
+Rel_D(nifi, clickhouse_analytics, "Обезличенные данные\n→ Analytics", "JDBC/TLS")
+Rel_L(nifi, data_catalog, "Запись lineage,\nчтение политик тегов", "REST/TLS")
+
+' ============================================================
+' СВЯЗИ: BI
+' ============================================================
+Rel_D(analyst, bi_platform, "BI-отчёты", "HTTPS")
+Rel_D(bi_platform, clickhouse_analytics, "SQL-запросы\n(только обезличенные)", "JDBC/TLS")
+
+' ============================================================
+' СВЯЗИ: Аудит и мониторинг
+' ============================================================
+Rel_D(api_gw, audit_svc, "Логи доступа\n(ПДн маскированы)", "mTLS")
+Rel_D(kafka, audit_svc, "Все бизнес-события", "mTLS")
+Rel_R(audit_svc, siem, "События безопасности", "mTLS")
+Rel_D(siem, it_admin, "Алерты об аномалиях", "HTTPS/Email")
+Rel_D(monitoring, it_admin, "Алерты по SLA", "HTTPS")
+
+' ============================================================
+' СВЯЗИ: DLP
+' ============================================================
+Rel_L(api_gw, dlp, "Исходящий трафик\nна проверку", "mTLS")
+
+@enduml
