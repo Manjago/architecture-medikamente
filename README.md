@@ -87,7 +87,174 @@ DFD-диаграммы сгруппированы по бизнес-домена
 
 ## Task2 — Проектирование решения
 
-*(будет заполнено)*
+### Что сделано
+
+1. **C4 System Context (Level 1) To-Be** — контекстная диаграмма целевого состояния
+2. **C4 Container (Level 2) To-Be: Core Platform** — клиентские приложения, Security Layer, бизнес-сервисы, слой данных
+3. **C4 Container (Level 2) To-Be: Analytics & Observability** — аналитический слой с обезличиванием, мониторинг и аудит
+
+### Диаграммы
+
+| Диаграмма | Исходник (.puml) | Рендер (.png) |
+|-----------|-----------------|---------------|
+| C4 Context (To-Be) | [c4_context_tobe.puml](Task2/c4_context_tobe.puml) | [c4_context_tobe.png](Task2/c4_context_tobe.png) |
+| C4 Container: Core Platform (To-Be) | [c4_container_tobe_core.puml](Task2/c4_container_tobe_core.puml) | [c4_container_tobe_core.png](Task2/c4_container_tobe_core.png) |
+| C4 Container: Analytics & Observability (To-Be) | [c4_container_tobe_analytics.puml](Task2/c4_container_tobe_analytics.puml) | [c4_container_tobe_analytics.png](Task2/c4_container_tobe_analytics.png) |
+
+### Архитектурные решения и обоснования
+
+#### Почему три диаграммы, а не одна
+
+Задание просит «диаграмму контекста C4 целевого состояния системы». Мы предоставляем три:
+
+- **Context (Level 1)** — для бизнес-стейкхолдеров: общая картина системы, все акторы и внешние интеграции
+- **Container: Core (Level 2)** — для техдиректора и команды: внутренняя архитектура платформы, Security Layer, сервисы
+- **Container: Analytics (Level 2)** — отдельно выделен аналитический слой, так как задание явно просит «предложить слой для аналитической работы с данными с учётом Privacy by Design»
+
+Container-диаграмма разбита на две части (Core и Analytics), потому что единая диаграмма с 40+ элементами нечитаема. Это стандартная практика C4 — разные «зумы» в одну систему.
+
+#### Почему финальное состояние, а не MVP
+
+Мы показываем **финальное целевое состояние (через год)**, а не MVP. Причины:
+- Архитектор проектирует на перспективу: MVP — это урезанная версия целевой архитектуры, а не другая архитектура
+- Финальное состояние включает все компоненты Privacy by Design, которые задание просит: тегирование, аудит, DLP, ABAC, аналитический слой с обезличиванием
+- MVP можно получить из финальной архитектуры «вычитанием»: убрать Mobile App, DLP, Classification Engine, ML — и получится MVP
+
+#### Архитектура по слоям
+
+**1. Клиентский слой (Client Layer)**
+
+| Компонент | Технология | Назначение |
+|-----------|-----------|-----------|
+| Patient Portal | React SPA | Самозапись, просмотр анализов, оплата |
+| Mobile App | React Native | Мобильное приложение пациента (push-уведомления, подтверждение записи) |
+| Reception Portal | React SPA | Портал ресепшена: запись, расписание, реестр пациентов |
+| Staff Portal | React SPA | Единый портал сотрудников: врач, кассир, бухгалтер, склад |
+
+**2. Security Layer (Privacy by Design)**
+
+| Компонент | Технология | Роль в Privacy by Design |
+|-----------|-----------|------------------------|
+| WAF | ModSecurity / NGINX | Защита от атак (XSS, SQLi), rate limiting на L7 |
+| API Gateway | Spring Cloud Gateway | Единая точка входа, JWT-валидация, data projection по тегам, audit log |
+| Keycloak | IAM / SSO | OAuth 2.0 / OIDC, 2FA, RBAC, LDAP-федерация с AD |
+| OPA | Open Policy Agent | ABAC-политики: врач видит только своих пациентов, фильтрация по тегам данных |
+| Vault | HashiCorp Vault | Управление ключами шифрования, секретами, сертификатами mTLS |
+
+Поток аутентификации и авторизации:
+```
+Клиент → WAF → API Gateway → Keycloak (JWT) → OPA (ABAC) → Сервис → PostgreSQL (RLS)
+```
+Три уровня проверки доступа: RBAC (Gateway), ABAC (OPA), RLS (PostgreSQL).
+
+**3. Application Layer (бизнес-сервисы)**
+
+9 микросервисов на Java / Spring Boot, связанных через Apache Kafka (событийная шина):
+
+| Сервис | Назначение | Особенности Privacy |
+|--------|-----------|-------------------|
+| Patient Service | Регистрация, профиль, медкарта | RLS: пациент видит только себя |
+| Appointment Service | Расписание, запись к специалистам | Уведомления через Kafka → Notification Service |
+| Medical Service | Приём, диагнозы, журнал врача | ABAC: врач видит только своих пациентов |
+| Lab Integration | Интеграция с лабораторией по API | Псевдонимизация: pseudo_id вместо ФИО при передаче |
+| Payment Service | Платежи, эквайринг, ККМ | Изоляция финансовых данных |
+| Accounting Service | Бухгалтерия, отчётность, ФНС | Отдельная БД (pg_accounting) |
+| Inventory Service | Складской учёт ТМЦ | Отдельная БД (pg_inventory), минимум ПДн |
+| Notification Service | SMS, Push, голосовой робот | Не хранит ПДн: только patient_id + шаблон |
+| CRM Service | Истории взаимодействий | Данные клиентов с тегированием |
+
+**4. Data Layer**
+
+| Компонент | Технология | Назначение |
+|-----------|-----------|-----------|
+| PostgreSQL (Primary) | PostgreSQL 16 | Бизнес-данные: пациенты, приёмы, платежи. RLS, TDE, column-level encryption |
+| PostgreSQL (Accounting) | PostgreSQL 16 | Финансовые данные, зарплаты, кадры. Изолированная БД |
+| PostgreSQL (Inventory) | PostgreSQL 16 | ТМЦ, номенклатура, остатки |
+| Apache Kafka | Event Bus | Межсервисное взаимодействие, CDC-события, audit trail |
+
+Три изолированных БД вместо одной — принцип минимизации blast radius (Zero Trust).
+
+**5. Analytics Layer (Privacy by Design)**
+
+Аналитический слой спроектирован по принципу **зон с уменьшением чувствительности**:
+
+```
+PostgreSQL → Debezium (CDC) → Kafka → NiFi (ETL + классификация)
+                                        ├→ MinIO (Raw Zone) — сырые данные, шифрование at rest
+                                        ├→ ClickHouse (Curated Zone) — псевдонимизированные, витрины по ролям
+                                        └→ ClickHouse (Analytics Zone) — полностью обезличенные, для BI/ML
+```
+
+| Компонент | Технология | Роль |
+|-----------|-----------|------|
+| Debezium | CDC Connector | Захват изменений из PostgreSQL без нагрузки на OLTP |
+| Apache NiFi | ETL / Data Integration | Загрузка, классификация, тегирование, обезличивание |
+| Classification Engine | Java / Presidio | Автоматическое обнаружение ПДн, присвоение тегов |
+| Data Catalog | Apache Atlas | Каталог данных: теги, классификация, Data Lineage |
+| MinIO | S3-compatible | Raw Zone: сырые данные, доступ только для ETL |
+| ClickHouse (Curated) | OLAP | Псевдонимизированные витрины по ролям |
+| ClickHouse (Analytics) | OLAP | Обезличенные агрегаты, свободный доступ для аналитиков |
+| BI Platform | Apache Superset | Дашборды, подключена ТОЛЬКО к Analytics Zone |
+
+Ключевой принцип: **аналитик работает только с обезличенными данными** (Analytics Zone). BI Platform физически не имеет доступа к зонам с ПДн.
+
+**6. Observability Layer**
+
+| Компонент | Технология | Назначение |
+|-----------|-----------|-----------|
+| Audit Service | ELK / Loki | Централизованные логи, audit trail доступа, маскирование ПДн в логах |
+| SIEM | Wazuh | Обнаружение аномалий: массовое скачивание, доступ в нерабочее время, обращение к чужим данным |
+| Мониторинг | Victoria Metrics + Grafana | Метрики сервисов, дашборды SLA, алертинг |
+| DLP | Data Loss Prevention | Сканирование исходящего трафика на ПДн, блокировка bulk export для RESTRICTED |
+
+### Новые блоки для Privacy by Design
+
+Задание просит «предложить новые блоки, которые обеспечат соблюдение принципов Privacy by Design». Вот полный список:
+
+| Новый блок | Принцип PbD | Что обеспечивает |
+|------------|------------|-----------------|
+| API Gateway | №2 Конфиденциальность по умолчанию | Data projection: каждая роль видит только свои поля |
+| Keycloak + 2FA | №5 Сквозная безопасность | Централизованная аутентификация, замена голого AD |
+| OPA | №2 Конфиденциальность по умолчанию | ABAC: врач → только свои пациенты, default deny |
+| Vault | №5 Сквозная безопасность | Централизованное управление ключами шифрования |
+| WAF | №1 Проактивный подход | Защита от атак до попадания в систему |
+| Classification Engine | №3 Конфиденциальность в дизайне | Автоматическое обнаружение ПДн в данных |
+| Data Catalog (Atlas) | №6 Прозрачность | Теги, Data Lineage, классификация |
+| Audit Service | №6 Прозрачность | Полный audit trail: кто, когда, к чему обращался |
+| SIEM | №1 Проактивный подход | Обнаружение аномалий до утечки |
+| DLP | №1 Проактивный подход | Блокировка утечек на выходе |
+| NiFi + зоны Data Lake | №3 Конфиденциальность в дизайне | Обезличивание встроено в архитектуру, а не наложено сверху |
+| Notification Service | №2 Конфиденциальность по умолчанию | Не хранит ПДн: только ID + шаблон |
+| Lab Integration + псевдонимизация | №3 Конфиденциальность в дизайне | pseudo_id вместо ФИО при передаче третьим лицам |
+
+### Выбор технологий
+
+Технологии выбраны с учётом стека технического директора (Java, PostgreSQL, ClickHouse, Elasticsearch, Kubernetes, Victoria Metrics):
+
+| Критерий | Выбор | Обоснование |
+|----------|-------|-------------|
+| Язык сервисов | Java / Spring Boot | Стек техдиректора, зрелая экосистема Spring Security |
+| API Gateway | Spring Cloud Gateway | Java-экосистема, реактивный, фильтры |
+| IAM | Keycloak | Open-source, Java, LDAP/AD-интеграция, 2FA из коробки |
+| Policy Engine | OPA | De-facto стандарт, Rego-политики как код в Git |
+| OLTP БД | PostgreSQL | Уже в стеке, RLS, TDE, зрелая экосистема |
+| OLAP БД | ClickHouse | Уже в стеке техдиректора, быстрые агрегации |
+| Мониторинг | Victoria Metrics | Уже в стеке техдиректора |
+| Секреты | HashiCorp Vault | Стандарт индустрии, K8s-интеграция |
+| ETL | Apache NiFi | Визуальные пайплайны, provenance tracking |
+| CDC | Debezium | Захват изменений без нагрузки на OLTP |
+| Object Storage | MinIO | S3-совместимое, on-premise |
+| SIEM | Wazuh | Open-source, полноценный SIEM |
+
+### Принципы архитектуры
+
+1. **Zero Trust** — нет доверенной зоны; каждый запрос аутентифицируется (JWT) и авторизуется (OPA); сервисы общаются через mTLS
+2. **Privacy by Design** — конфиденциальность встроена в архитектуру: тегирование, обезличивание, data projection, default deny
+3. **Defense in Depth** — три уровня контроля доступа (Gateway → OPA → RLS), шифрование at rest + in transit
+4. **Data Minimization** — каждый сервис и роль получает минимум данных; Notification Service не хранит ПДн; Lab Integration псевдонимизирует
+5. **Separation of Concerns** — изолированные БД (main / accounting / inventory), изолированные зоны Data Lake
+
+---
 
 ## Task3 — Оценка Data Encryption at Rest and In Transit
 
