@@ -1,0 +1,53 @@
+@startuml C4_Context_ToBe_Medikamente
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Медикаменте — C4 System Context (To-Be, финальное состояние)
+
+' --- Персоны (внутренние) ---
+Person(doctor, "Врач", "Специалист-медик.\nПросматривает журнал,\nведёт приём, назначает анализы")
+Person(admin, "Администратор", "Сотрудник ресепшена.\nЗапись пациентов,\nведение реестра")
+Person(bookkeeper, "Бухгалтер", "Процессинг платежей,\nотчётность, зарплаты")
+Person(cassier, "Кассир", "Приём оплаты\nза медицинские услуги")
+Person(warehouse_keeper, "Сотрудник склада", "Учёт ТМЦ,\nприёмка и списание")
+Person(it_admin, "IT-администратор", "Управление инфраструктурой,\nмониторинг, безопасность")
+Person(analyst, "Бизнес-аналитик", "BI-отчёты, аналитика\nна обезличенных данных")
+
+' --- Персоны (внешние) ---
+Person_Ext(patient, "Пациент", "Самозапись через портал\nи мобильное приложение,\nпросмотр своих данных")
+
+' --- Центральная система ---
+System(medikamente, "Медикаменте", "Единая платформа управления\nмедицинскими услугами:\nзапись, приём, оплата,\nаналитика, учёт ТМЦ.\n\nPrivacy by Design,\nZero Trust Architecture")
+
+' --- Внешние системы ---
+System_Ext(laboratory, "Лаборатория", "Медицинская лаборатория.\nИнтеграция по API\n(псевдонимизированные данные)")
+System_Ext(payment_provider, "Платёжная система", "Эквайринг.\nПриём онлайн-платежей\nи интеграция с ККМ")
+System_Ext(fns, "ФНС", "Федеральная налоговая служба.\nПриём отчётности")
+System_Ext(notification_gw, "Сервис уведомлений", "SMS-шлюз, push-уведомления,\nголосовой робот.\nОповещения о записях")
+
+' --- Связи: Пациент ---
+Rel(patient, medikamente, "Самозапись, просмотр\nсвоих анализов/заключений,\nонлайн-оплата", "HTTPS")
+Rel(medikamente, patient, "Подтверждение записи,\nнапоминания, результаты", "Push/SMS")
+
+' --- Связи: Сотрудники ---
+Rel(doctor, medikamente, "Ведение приёма, журнал,\nназначения, направления", "HTTPS")
+Rel(admin, medikamente, "Запись пациентов,\nуправление расписанием", "HTTPS")
+Rel(cassier, medikamente, "Приём оплаты", "HTTPS")
+Rel(bookkeeper, medikamente, "Бухгалтерский учёт,\nотчётность", "HTTPS")
+Rel(warehouse_keeper, medikamente, "Учёт ТМЦ", "HTTPS")
+Rel(it_admin, medikamente, "Администрирование,\nмониторинг, аудит", "HTTPS")
+Rel(analyst, medikamente, "BI-отчёты, аналитика\n(обезличенные данные)", "HTTPS")
+
+' --- Связи: Внешние системы ---
+Rel(medikamente, laboratory, "Направления на анализы\n(псевдоним вместо ФИО)", "REST/TLS")
+Rel(laboratory, medikamente, "Результаты анализов", "REST/TLS")
+
+Rel(medikamente, payment_provider, "Платёжные транзакции", "REST/TLS")
+Rel(payment_provider, medikamente, "Статус оплаты", "REST/TLS")
+
+Rel(medikamente, fns, "Налоговая отчётность,\nфискальные данные", "ФНС API/TLS")
+
+Rel(medikamente, notification_gw, "Отправка уведомлений\n(без ПДн в теле —\nтолько ID + текст)", "REST/TLS")
+
+@enduml
